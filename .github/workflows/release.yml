@@ -5,7 +5,7 @@ on:
       version:
         description: 'Release version tag'
         required: true
-        default: 'v0.1.0'
+        default: 'v0.2.0'
   push:
     tags: ['v*']
 permissions:
@@ -58,7 +58,7 @@ jobs:
       - name: Publish GitHub Release
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = "push" ]; then VERSION="$REF_NAME"; else VERSION="$INPUT_VERSION"; fi
+          if [ "$EVENT_NAME" = "push" ]; then VERSION="$REF_NAME"; else VERSION="$(printf %s "$INPUT_VERSION" | tr -d ' \t\r\n')"; fi
           echo "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "bad version: $VERSION"; exit 1; }
           mapfile -t FILES < <(find dist -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.zip' \) | sort)
           echo "Release $VERSION assets:"; printf '  %s\n' "${FILES[@]}"
