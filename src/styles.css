@@ -1,0 +1,15 @@
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Microsoft YaHei",sans-serif;background:#0e1620;color:#e8eef4}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;background:#0b3d5c}
+header h1{font-size:20px;margin:0}header small{color:#bcd6e8}
+main{display:grid;grid-template-columns:1fr 340px;gap:16px;padding:16px;max-width:1500px;margin:auto}
+.card{background:#16222f;border:1px solid #26384a;border-radius:12px;padding:16px;margin-bottom:16px}
+textarea,input,select{width:100%;background:#0e1620;color:#e8eef4;border:1px solid #33475e;border-radius:8px;padding:9px;margin:4px 0 10px}
+textarea{min-height:180px;line-height:1.6}
+button{background:#ffd60a;color:#14202e;border:0;border-radius:8px;padding:9px 14px;font-weight:700;cursor:pointer;margin:4px 6px 4px 0}
+button.alt{background:#26384a;color:#e8eef4}
+label{font-size:13px;color:#bcd6e8}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px solid #26384a;padding:8px;text-align:left;vertical-align:top}
+.badge{background:#e63946;color:#fff;border-radius:20px;padding:2px 9px;font-size:12px}
+.ok{color:#7ee2a0}.muted{color:#93a9bc;font-size:13px;line-height:1.7}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:900px){main{grid-template-columns:1fr}}

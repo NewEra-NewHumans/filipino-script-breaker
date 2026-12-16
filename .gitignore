@@ -1,0 +1,9 @@
+node_modules/
+dist/
+release/
+build/icon.png
+build/icon.ico
+build/icon.icns
+*.tsbuildinfo
+.env*
+!.env.example
