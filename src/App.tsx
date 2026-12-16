@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { DEFAULT_SETTINGS, Settings, parseTable, segmentText, makeSrt, exportJson, exportTsv } from './lib/breaker';
+import { DEFAULT_SETTINGS, Settings, sanitizeSettings, parseTable, segmentText, makeSrt, exportJson, exportTsv } from './lib/breaker';
 
 const SAMPLE = 'Mahal kong mga kapatid, huwag kayong matakot sapagkat ang Diyos ay kasama ninyo sa bawat araw. Sabi sa Juan 3:16, gayon na lamang ang pag-ibig ng Diyos sa sanlibutan kaya ibinigay niya ang kanyang bugtong na Anak. Kung ikaw ay pagod na pagod na at tila wala nang pag-asa, lumapit ka sa Panginoon nang may pananampalataya. Ang Espiritu Santo ang gagabay sa iyo, magbibigay ng kapayapaan sa iyong puso, at magpapalakas sa iyo sa gitna ng pagsubok. Amen.';
 
@@ -12,7 +12,7 @@ function download(name: string, content: string, type = 'text/plain;charset=utf-
 export default function App() {
   const [input, setInput] = useState(SAMPLE);
   const [s, setS] = useState<Settings>(() => {
-    try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem('fsb-settings') || '{}') }; }
+    try { return sanitizeSettings(JSON.parse(localStorage.getItem('fsb-settings') || '{}')); }
     catch { return DEFAULT_SETTINGS; }
   });
   const [msg, setMsg] = useState('');
@@ -26,14 +26,14 @@ export default function App() {
   const all = groups.flatMap(g => g.segs);
   const totalSec = all.reduce((a, g) => a + g.seconds, 0);
 
-  const onFile = async (f: File | undefined) => { if (f) setInput(await f.text()); };
+  const onFile = async (f: File | undefined) => { if (!f) return; if (f.size > 5 * 1024 * 1024) { setMsg('文件超过 5MB，已拒绝导入（防界面卡死）。请拆分后重试。'); return; } setInput(await f.text()); };
   const copy = async (label: string, text: string) => { await navigator.clipboard.writeText(text); setMsg(`已复制${label}，可粘贴到火狐多账户管理器 Flow 新建任务。`); };
 
   return (
     <div>
       <header>
         <div><h1>菲律宾语文案智能断行工具</h1><small>Tagalog / Taglish / 菲律宾英语 · 纯本地零联网 · 不上传任何数据</small></div>
-        <span className="badge">离线版 v0.1.0</span>
+        <span className="badge">离线版 v0.1.1</span>
       </header>
       <main>
         <section>

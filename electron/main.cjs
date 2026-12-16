@@ -1,22 +1,31 @@
 // 纯本地桌面壳：沙箱隔离、默认零联网（拦截一切外部请求）、无 IPC 业务面。
-const { app, BrowserWindow, session, shell } = require('electron');
+const { app, BrowserWindow, session } = require('electron');
 const path = require('path');
+// Dev server is only ever reachable in an unpackaged dev run; a packaged
+// build must not allowlist localhost (local-service probing surface).
+const DEV = !app.isPackaged && process.env.VITE_DEV === '1';
+const DEV_URL = 'http://127.0.0.1:5173';
+const INDEX = path.join(__dirname, '..', 'dist', 'index.html');
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280, height: 860, title: '菲律宾语文案智能断行工具',
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file://')) e.preventDefault(); });
-  if (process.env.VITE_DEV) win.loadURL('http://127.0.0.1:5173');
-  else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  win.webContents.on('will-navigate', (e, url) => {
+    const ok = DEV ? url.startsWith(DEV_URL) : url === 'file://' + INDEX.replace(/\\/g, '/');
+    if (!ok) e.preventDefault();
+  });
+  if (DEV) win.loadURL(DEV_URL);
+  else win.loadFile(INDEX);
 }
 app.whenReady().then(() => {
   session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
     const u = details.url;
-    cb({ cancel: !(u.startsWith('file://') || u.startsWith('data:') || u.startsWith('blob:') || u.startsWith('http://127.0.0.1:5173')) });
+    cb({ cancel: !(u.startsWith('file://') || u.startsWith('data:') || u.startsWith('blob:') || (DEV && u.startsWith(DEV_URL))) });
   });
   session.defaultSession.setPermissionRequestHandler((_wc, _p, cb) => cb(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

@@ -7,3 +7,8 @@ build/icon.icns
 *.tsbuildinfo
 .env*
 !.env.example
+*.pem
+*.key
+id_rsa*
+credentials*
+*secret*

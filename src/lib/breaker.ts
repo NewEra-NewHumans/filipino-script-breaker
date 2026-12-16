@@ -35,6 +35,29 @@ voiceLock: '',
 speaker: '画面前景讲者本人',
 };
 
+
+// localStorage 设置不可信：逐字段校验钳制，防损坏/篡改值导致崩溃或异常分段。
+export function sanitizeSettings(raw: unknown): Settings {
+const r = (raw && typeof raw === 'object') ? raw as Record<string, unknown> : {};
+const num = (v: unknown, d: number, lo: number, hi: number) => typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+const str = (v: unknown, d: string, max = 2000) => typeof v === 'string' ? v.slice(0, max) : d;
+const tiers = Array.isArray(r.tierSeconds) ? r.tierSeconds.filter((v): v is number => typeof v === 'number' && v > 0 && v <= 120).slice(0, 8) : [];
+return {
+charsPerSecond: num(r.charsPerSecond, DEFAULT_SETTINGS.charsPerSecond, 8, 25),
+tierSeconds: tiers.length ? tiers : [...DEFAULT_SETTINGS.tierSeconds],
+srtLineChars: num(r.srtLineChars, DEFAULT_SETTINGS.srtLineChars, 20, 60),
+cleanPunctuation: typeof r.cleanPunctuation === 'boolean' ? r.cleanPunctuation : DEFAULT_SETTINGS.cleanPunctuation,
+numbersToWords: typeof r.numbersToWords === 'boolean' ? r.numbersToWords : DEFAULT_SETTINGS.numbersToWords,
+scripture: typeof r.scripture === 'boolean' ? r.scripture : DEFAULT_SETTINGS.scripture,
+protectedPhrases: Array.isArray(r.protectedPhrases) ? r.protectedPhrases.filter((v): v is string => typeof v === 'string' && v.length <= 80).slice(0, 100) : [],
+assetMode: r.assetMode === '素材' || r.assetMode === '帧' ? r.assetMode : 'auto',
+imageCount: Math.round(num(r.imageCount, 1, 1, 4)),
+firstFrame: str(r.firstFrame, '01', 16), lastFrame: str(r.lastFrame, '', 16),
+closedEyes: r.closedEyes === true,
+voiceLock: str(r.voiceLock, ''), speaker: str(r.speaker, DEFAULT_SETTINGS.speaker, 200),
+};
+}
+
 export interface Segment {
 index: number;
 shot: string; // 1-1, 1-2...
@@ -120,9 +143,12 @@ function tokenize(t: string): Tok[] {
 return t.split(/\s+/).filter(Boolean).map(w => ({ w, len: unlock(w).length, endPunct: /[.!?]$/.test(w)? w.slice(-1): /,$/.test(w)? ',': ''}));
 }
 const segLen = (toks: Tok[], i: number, j: number) => toks.slice(i, j).reduce((a, x) => a + x.len, 0) + (j - i - 1);
+// 前缀和版 segLen：DP 内层 O(1)，避免超长文案卡死
+function makeSegLen(toks: Tok[]) { const pre = [0]; for (const t of toks) pre.push(pre[pre.length - 1] + t.len);
+return (i: number, j: number) => pre[j] - pre[i] + (j - i - 1); }
 
 function boundaryCost(toks: Tok[], j: number): number {
-if (j >= toks.length) return 0;
+if (j <= 0 || j >= toks.length) return 0;
 let c = 0;
 const prev = stripWord(unlock(toks[j - 1].w)), next = stripWord(unlock(toks[j].w));
 if (BAD_END.has(prev)) c += 100000;
@@ -138,30 +164,37 @@ if (!cleaned) return [];
 const toks = tokenize(lockPhrases(cleaned, s.protectedPhrases));
 const tiers = [...s.tierSeconds].sort((a, b) => a - b);
 const maxChars = Math.max(20, Math.round(tiers[tiers.length - 1] * s.charsPerSecond));
-const total = segLen(toks, 0, toks.length);
+const segLenP = makeSegLen(toks);
+const total = segLenP(0, toks.length);
 const nSeg = Math.max(1, Math.ceil(total / maxChars));
 const target = total / nSeg;
 // DP：恰好 nSeg 段（孤儿短段靠均衡目标自然避免），硬上限 maxChars（单 token 超长除外）
 const N = toks.length, INF = Infinity;
+const bCost = Array.from({ length: N + 1 }, (_, j) => boundaryCost(toks, j)); // 预计算，避免 DP 内反复正则
 const dp: number[][] = Array.from({ length: nSeg + 1}, () => Array(N + 1).fill(INF));
 const par: number[][] = Array.from({ length: nSeg + 1}, () => Array(N + 1).fill(-1));
 dp[0][0] = 0;
 for (let k = 1; k <= nSeg; k++) {
 for (let j = k; j <= N; j++) {
-for (let i = k - 1; i < j; i++) {
+for (let i = j - 1; i >= k - 1; i--) {
+const len = segLenP(i, j);
+if (len > maxChars && j - i > 1) break; // 窗口剪枝：超长文案不再 O(n^3) 卡死
 if (dp[k - 1][i] === INF) continue;
-const len = segLen(toks, i, j);
-if (len > maxChars && j - i > 1) continue;
 if (k === nSeg && j!== N) continue;
 if (k < nSeg && j === N) continue;
-const cost = dp[k - 1][i] + Math.pow(len - target, 2) + (k < nSeg? boundaryCost(toks, j): 0);
+const cost = dp[k - 1][i] + Math.pow(len - target, 2) + (k < nSeg? bCost[j]: 0);
 if (cost < dp[k][j]) { dp[k][j] = cost; par[k][j] = i;}
 }
 }
 }
 // 回溯（DP 失败则整段一段）
 const cuts: [number, number][] = [];
-if (dp[nSeg][N] === INF) cuts.push([0, N]);
+if (dp[nSeg][N] === INF) { // DP 无可行解（整除边界等）：贪心窗口切分兜底，绝不整段返回
+let i = 0;
+while (i < N) { let bestJ = Math.min(N, i + 1), bestC = Infinity;
+for (let j = i + 1; j <= N; j++) { const len = segLenP(i, j); if (len > maxChars && j - i > 1) break;
+const c = Math.pow(len - target, 2) + (j < N ? bCost[j] : 0); if (c < bestC) { bestC = c; bestJ = j; } }
+cuts.push([i, bestJ]); i = bestJ; } }
 else { let j = N; for (let k = nSeg; k >= 1; k--) { const i = par[k][j]; cuts.unshift([i, j]); j = i;}}
 
 const asset: '素材' | '帧' = s.imageCount >= 3 || s.closedEyes? '素材': s.lastFrame? '帧': s.assetMode === 'auto'? '素材': s.assetMode;
@@ -233,7 +266,8 @@ prompt: g.prompt, asset: g.asset, seconds: g.seconds,
 }
 export function exportTsv(segs: Segment[], s: Settings): string {
 // 六列无 BOM：首帧 尾帧 分镜片段 "三行提示词" 素材或帧 秒数
-return segs.map(g => [s.firstFrame, g.asset === '帧'? s.lastFrame: '', g.shot,
+const cell = (v: string) => /^[=+\-@|%]/.test(v) ? "'" + v : v; // 防表格公式注入
+return segs.map(g => [cell(s.firstFrame), cell(g.asset === '帧'? s.lastFrame: ''), cell(g.shot),
 '"' + g.prompt.replace(/"/g, '""') + '"', g.asset, g.seconds].join('\t')).join('\n') + '\n';
 }
 

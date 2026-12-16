@@ -88,3 +88,21 @@ expect(parseTable('标题1\tMahal kong kapatid, manalig ka sa Diyos.')).toEqual(
 expect(parseTable('"a,b","Mahal kong kapatid, manalig ka."')[0].text).toContain('Mahal');
 });
 });
+
+import { sanitizeSettings, DEFAULT_SETTINGS as DS } from '../src/lib/breaker';
+describe('security regressions', () => {
+  it('sanitizes tampered settings', () => {
+    const s = sanitizeSettings({ charsPerSecond: -5, tierSeconds: 'x', assetMode: 'evil', protectedPhrases: [1, 'ok'], imageCount: 99 });
+    expect(s.charsPerSecond).toBe(8); expect(s.tierSeconds).toEqual(DS.tierSeconds);
+    expect(s.assetMode).toBe('auto'); expect(s.protectedPhrases).toEqual(['ok']); expect(s.imageCount).toBe(4);
+  });
+  it('escapes TSV formula injection', () => {
+    const segs = segmentText('Mahal kong mga kapatid huwag kayong matakot sapagkat kasama ninyo ang Diyos.', DS);
+    expect(exportTsv(segs, { ...DS, firstFrame: '=cmd' })).toContain("'=cmd");
+  });
+  it('segments long text without hanging', () => {
+    const long = 'Mahal kong mga kapatid huwag kayong matakot sapagkat ang Diyos ay kasama ninyo. '.repeat(300);
+    const t0 = Date.now(); const segs = segmentText(long, DS);
+    expect(segs.length).toBeGreaterThan(50); expect(Date.now() - t0).toBeLessThan(5000);
+  });
+});
