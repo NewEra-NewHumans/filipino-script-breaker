@@ -1,0 +1,84 @@
+name: Build desktop releases (Windows + macOS)
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version tag'
+        required: true
+        default: 'v0.1.0'
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run icons
+      - run: npm test
+      - run: npm run build
+      - run: npx electron-builder --win nsis portable --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-installer-and-portable, path: release/*.exe }
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run icons
+      - run: npm run build
+      - run: npx electron-builder --mac dmg zip --arm64 --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg-and-zip
+          path: |
+            release/*.dmg
+            release/*.zip
+  release:
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      EVENT_NAME: ${{ github.event_name }}
+      INPUT_VERSION: ${{ inputs.version }}
+      REF_NAME: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: windows-installer-and-portable, path: dist/windows }
+      - uses: actions/download-artifact@v4
+        with: { name: macos-dmg-and-zip, path: dist/macos }
+      - name: Publish GitHub Release
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "push" ]; then VERSION="$REF_NAME"; else VERSION="$INPUT_VERSION"; fi
+          echo "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "bad version: $VERSION"; exit 1; }
+          mapfile -t FILES < <(find dist -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.zip' \) | sort)
+          echo "Release $VERSION assets:"; printf '  %s\n' "${FILES[@]}"
+          [ "${#FILES[@]}" -ge 4 ] || { echo "too few assets"; exit 1; }
+          cat > release-notes.md <<'NOTES'
+          # 菲律宾语文案智能断行工具 __VERSION__
+          Tagalog/Taglish 文案清洗、时长智能分段、SRT 断行、AI 视频提示词批量生成，纯本地零联网。
+          | 文件 | 类型 |
+          |---|---|
+          | Filipino-Script-Breaker-Setup-*.exe | Windows 安装版 |
+          | Filipino-Script-Breaker-Portable-*.exe | Windows 免安装版 |
+          | *.dmg | macOS 安装版 |
+          | *.zip | macOS 免安装版 |
+          未做代码签名，首次打开如遇提示 Windows 选「更多信息→仍要运行」，macOS 右键打开。
+          NOTES
+          sed -i "s/__VERSION__/$VERSION/g" release-notes.md
+          TITLE="菲律宾语文案智能断行工具 $VERSION"
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            gh release edit "$VERSION" --title "$TITLE" --notes-file release-notes.md
+            gh release upload "$VERSION" "${FILES[@]}" --clobber
+          else
+            gh release create "$VERSION" "${FILES[@]}" --title "$TITLE" --notes-file release-notes.md
+          fi
