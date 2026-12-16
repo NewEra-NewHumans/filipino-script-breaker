@@ -1,6 +1,6 @@
 {
   "name": "filipino-script-breaker",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "菲律宾语文案智能断行工具 — Tagalog/Taglish 文案清洗、时长分段、SRT断行、AI视频提示词批量生成，纯本地零联网",
   "main": "electron/main.cjs",
